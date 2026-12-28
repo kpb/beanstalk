@@ -527,7 +527,7 @@ func TestTaskListReportsReloadFailuresAfterMutations(t *testing.T) {
 			t.Fatal("reload command is nil")
 		}
 		model = updateTaskList(t, updated.(TaskList), command())
-		if !errors.Is(model.reloadErr, reloadError) || model.claimMessage != "Claimed project-a" {
+		if !errors.Is(model.reloadErr, reloadError) || model.actionMessage != "Claimed project-a" {
 			t.Errorf("model after reload failure = %#v", model)
 		}
 		if view := model.View().Content; !strings.Contains(view, "Reload failed: disk unavailable") {
@@ -657,7 +657,7 @@ func TestTaskListReservesSpaceForClaimFeedback(t *testing.T) {
 	)
 	model := NewTaskList(loaded, WithTaskClaimer(func(string) error { return nil }))
 	model = updateTaskList(t, model, tea.WindowSizeMsg{Width: 200, Height: 8})
-	model.claimMessage = "Claimed project-a"
+	model.actionMessage = "Claimed project-a"
 	if view := unstyled(model.View().Content); !strings.Contains(view, "Claimed project-a") || !strings.Contains(view, "q quit") {
 		t.Errorf("split view with claim feedback = %q", view)
 	}

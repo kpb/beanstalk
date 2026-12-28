@@ -53,6 +53,9 @@ func (m TaskList) splitShortcutHelp() string {
 	if m.updateStatus != nil {
 		help += "  " + shortcut("s", "status")
 	}
+	if m.edit != nil {
+		help += "  " + shortcut("e", "edit")
+	}
 	return help + "  " + shortcut("/", "search") + "  " + shortcut("?", "help") + "  " + shortcut("q", "quit")
 }
 
@@ -66,6 +69,9 @@ func (m TaskList) detailView() string {
 		end = min(len(styledLines), start+viewportHeight)
 	}
 	footer := shortcut("j/k", "scroll") + "  " + shortcut("home/end", "top/bottom") + "  " + shortcut("tab/enter/esc", "back")
+	if m.edit != nil {
+		footer += "  " + shortcut("e", "edit")
+	}
 	if m.updateStatus != nil {
 		footer += "  " + shortcut("s", "status")
 	}
@@ -98,8 +104,8 @@ func (m TaskList) notices() []string {
 	if m.reloadErr != nil {
 		notices = append(notices, terminal.Text(fmt.Sprintf("Reload failed: %v", m.reloadErr)))
 	}
-	if m.claimMessage != "" {
-		notices = append(notices, terminal.Text(m.claimMessage))
+	if m.actionMessage != "" {
+		notices = append(notices, terminal.Text(m.actionMessage))
 	}
 	return notices
 }
@@ -213,6 +219,9 @@ func (m TaskList) helpLines() []string {
 	}
 	if m.claim != nil {
 		hints = append(hints, helpHint{"c", "claim selected todo task"})
+	}
+	if m.edit != nil {
+		hints = append(hints, helpHint{"e", "edit selected task in an external editor"})
 	}
 	if m.updateStatus != nil {
 		hints = append(hints, helpHint{"s", "change selected task status"})

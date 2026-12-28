@@ -3,6 +3,7 @@ package tui
 
 import (
 	"fmt"
+	"os/exec"
 	"strings"
 	"time"
 
@@ -20,7 +21,7 @@ const (
 
 var statuses = []string{"draft", "todo", "in-progress", "completed", "scrapped"}
 
-// TaskList displays a read-only, keyboard-navigable list of beans.
+// TaskList displays a keyboard-navigable list of beans.
 type TaskList struct {
 	beans             []beans.Bean
 	rows              []taskRow
@@ -28,8 +29,9 @@ type TaskList struct {
 	children          map[string]bool
 	load              func(bool) ([]beans.Bean, error)
 	claim             func(string) error
+	edit              func(beans.Bean) (*exec.Cmd, error)
 	updateStatus      func(string, string) error
-	claimMessage      string
+	actionMessage     string
 	reloadErr         error
 	statusErr         error
 	showDetails       bool
@@ -38,6 +40,7 @@ type TaskList struct {
 	showHelp          bool
 	showStatus        bool
 	showSearch        bool
+	editing           bool
 	searchQuery       string
 	searchMatches     []beans.Bean
 	searchCursor      int
@@ -75,6 +78,8 @@ type taskClaimedMessage struct {
 	err error
 }
 
+type taskEditedMessage struct{ err error }
+
 // TaskListOption configures a task-list model.
 type TaskListOption func(*TaskList)
 
@@ -89,6 +94,13 @@ func WithTaskLoader(load func(bool) ([]beans.Bean, error)) TaskListOption {
 func WithTaskClaimer(claim func(string) error) TaskListOption {
 	return func(model *TaskList) {
 		model.claim = claim
+	}
+}
+
+// WithTaskEditor enables opening the selected task in an external editor.
+func WithTaskEditor(edit func(beans.Bean) (*exec.Cmd, error)) TaskListOption {
+	return func(model *TaskList) {
+		model.edit = edit
 	}
 }
 
@@ -120,7 +132,7 @@ func (m TaskList) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 	switch message := message.(type) {
 	case taskRefreshMessage:
 		next := nextTaskRefresh()
-		if m.load == nil || m.showStatus {
+		if m.load == nil || m.showStatus || m.editing {
 			return m, next
 		}
 		load := m.requestRefresh()
@@ -136,9 +148,11 @@ func (m TaskList) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		if message.refresh && m.showStatus {
 			return m, nil
 		}
+		m.editing = false
 		if message.err != nil {
 			m.reloadErr = message.err
 			m.requestedArchived = m.showArchived
+			m.clamp()
 			return m, nil
 		}
 		m.reloadErr = nil
@@ -154,21 +168,38 @@ func (m TaskList) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.showStatus = false
 		m.statusErr = nil
-		if m.load != nil {
+		if m.load != nil && !m.editing {
 			command := m.requestLoad()
 			return m, command
 		}
 	case taskClaimedMessage:
 		if message.err != nil {
-			m.claimMessage = fmt.Sprintf("Claim failed: %v", message.err)
+			m.actionMessage = fmt.Sprintf("Claim failed: %v", message.err)
+			m.clamp()
 			return m, nil
 		}
-		m.claimMessage = "Claimed " + message.id
+		m.actionMessage = "Claimed " + message.id
+		m.clamp()
+		if m.load != nil && !m.editing {
+			command := m.requestLoad()
+			return m, command
+		}
+	case taskEditedMessage:
+		if message.err != nil {
+			m.actionMessage = fmt.Sprintf("Editor failed: %v", message.err)
+			m.clamp()
+		}
+		// Keep input paused until the reload arrives, even if the editor exited
+		// with an error: the selected task may have changed or disappeared.
 		if m.load != nil {
 			command := m.requestLoad()
 			return m, command
 		}
+		m.editing = false
 	case tea.KeyPressMsg:
+		if m.editing {
+			return m, nil
+		}
 		if m.showStatus {
 			return m.updateStatusPicker(message)
 		}
@@ -240,18 +271,24 @@ func (m TaskList) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 				command := m.requestLoad()
 				return m, command
 			}
+		case "e":
+			command := m.openEditor()
+			m.clamp()
+			return m, command
 		case "c":
 			if m.claim != nil && len(m.rows) > 0 {
 				selected := m.rows[m.cursor].bean
 				if beans.IsArchived(selected) {
-					m.claimMessage = "Archived tasks are read-only"
+					m.actionMessage = "Archived tasks are read-only"
+					m.clamp()
 					return m, nil
 				}
 				if selected.Status != "todo" {
-					m.claimMessage = "Only todo tasks can be claimed"
+					m.actionMessage = "Only todo tasks can be claimed"
+					m.clamp()
 					return m, nil
 				}
-				m.claimMessage = ""
+				m.actionMessage = ""
 				return m, claimTask(m.claim, selected.ID)
 			}
 		case "s":
@@ -294,7 +331,11 @@ func (m TaskList) visibleRows() int {
 	if m.height <= fixedLines {
 		return 1
 	}
-	return max(1, m.height-fixedLines)
+	rows := m.height - fixedLines
+	if !m.usesSplitPane() {
+		rows -= len(m.notices())
+	}
+	return max(1, rows)
 }
 
 func (m TaskList) detailViewportHeight() int {
@@ -354,7 +395,9 @@ func (m TaskList) listView() string {
 	title := fmt.Sprintf("Beanstalk tasks (%d)", len(m.beans))
 	fmt.Fprintf(&output, "%s\n\n", heading("+-- "+title+" --+"))
 	if len(m.beans) == 0 {
-		output.WriteString("No beans found.\n\n" + shortcut("q", "quit") + "\n")
+		output.WriteString("No beans found.\n")
+		m.writeNotices(&output)
+		output.WriteString("\n" + shortcut("q", "quit") + "\n")
 		return output.String()
 	}
 
@@ -365,13 +408,11 @@ func (m TaskList) listView() string {
 		output.WriteString(taskRowView(row, m.children, m.collapsed, index == m.cursor, m.width))
 		output.WriteByte('\n')
 	}
-	if m.reloadErr != nil {
-		fmt.Fprintf(&output, "\n%s\n", styled(terminal.Text(fmt.Sprintf("Reload failed: %v", m.reloadErr)), ansiRed))
-	}
-	if m.claimMessage != "" {
-		fmt.Fprintf(&output, "\n%s\n", feedbackMessage(m.claimMessage))
-	}
+	m.writeNotices(&output)
 	help := shortcut("j/k", "navigate") + "  " + shortcut("h/l or left/right", "collapse/expand") + "  " + shortcut("g/G", "first/last") + "  " + shortcut("/", "search")
+	if m.edit != nil && len(m.rows) > 0 {
+		help += "  " + shortcut("e", "edit")
+	}
 	if m.load != nil {
 		help += "  " + shortcut("r", "reload") + "  " + shortcut("a", m.archiveToggleLabel()[2:])
 	}
@@ -388,12 +429,42 @@ func (m TaskList) listView() string {
 	return output.String()
 }
 
+func (m TaskList) writeNotices(output *strings.Builder) {
+	for _, notice := range m.notices() {
+		fmt.Fprintln(output, feedbackMessage(notice))
+	}
+}
+
+func (m *TaskList) openEditor() tea.Cmd {
+	if m.edit == nil || len(m.rows) == 0 {
+		return nil
+	}
+	m.showHelp = false
+	m.detailOffset = 0
+	selected := m.rows[m.cursor].bean
+	if beans.IsArchived(selected) {
+		m.actionMessage = "Archived tasks are read-only"
+		return nil
+	}
+	command, err := m.edit(selected)
+	if err != nil {
+		m.actionMessage = fmt.Sprintf("Cannot open editor: %v", err)
+		return nil
+	}
+	m.actionMessage = ""
+	m.loadRequest++ // Ignore any reload that began before the editor opened.
+	m.editing = true
+	return tea.ExecProcess(command, func(err error) tea.Msg {
+		return taskEditedMessage{err: err}
+	})
+}
+
 func (m *TaskList) openStatusPicker() {
 	if m.updateStatus == nil || len(m.rows) == 0 {
 		return
 	}
 	if beans.IsArchived(m.rows[m.cursor].bean) {
-		m.claimMessage = "Archived tasks are read-only"
+		m.actionMessage = "Archived tasks are read-only"
 		return
 	}
 	m.showStatus = true
@@ -431,20 +502,17 @@ func (m TaskList) updateStatusPicker(message tea.KeyPressMsg) (tea.Model, tea.Cm
 func (m TaskList) compactView() string {
 	title := fmt.Sprintf("Beanstalk tasks (%d)", len(m.beans))
 	lines := []string{heading("+-- " + title + " --+")}
+	notices := m.notices()
 	if len(m.beans) == 0 {
 		lines = append(lines, "No beans found.")
-	} else if m.claimMessage != "" && m.height == 3 {
-		lines = append(lines, truncate(feedbackMessage(m.claimMessage), m.width))
-	} else {
+	} else if len(notices) == 0 || m.height > 3 {
 		row := m.rows[m.cursor]
 		lines = append(lines, taskRowView(row, m.children, m.collapsed, true, m.width))
 	}
-	if m.height >= 3 {
-		if m.claimMessage != "" && m.height != 3 {
-			lines = append(lines, truncate(feedbackMessage(m.claimMessage), m.width))
-		}
-		lines = append(lines, shortcut("q", "quit"))
+	for _, notice := range notices {
+		lines = append(lines, truncate(feedbackMessage(notice), m.width))
 	}
+	lines = append(lines, shortcut("q", "quit"))
 	return strings.Join(lines[:min(len(lines), m.height)], "\n") + "\n"
 }
 

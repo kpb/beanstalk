@@ -100,8 +100,8 @@ another direction entirely. The Beanstalk TUI will be a first-class feature, all
 outside agent workflows.
 
 Beyond the TUI, I want task tracking to work naturally with coding agents. Beanstalk provides a local, scriptable CLI
-with JSON output and atomic claims, while `prime` gives agents project-specific guidance that teams can override via
-configuration. The goal is a focused native tool that keeps task history readable and reviewable alongside the code.
+with JSON output and atomic claims, while `prime` gives agents project-specific guidance that teams can easily override
+via configuration. The goal is a focused native tool that keeps task history readable and reviewable alongside the code.
 
 A fresh implementation is simpler to evolve than maintaining a long-lived fork. Beanstalk preserves compatibility with
 the Beans task-file format while allowing its terminal, agent, and TUI workflows to develop independently.
@@ -115,12 +115,12 @@ scripts, and coding agents. Archived tasks can still be inspected by ID, but can
 New tasks default to `normal` priority, which is also reported by `create --json`.
 
 ```bash
+source <(beanstalk completion bash)
 beanstalk init
 beanstalk list --status todo
 beanstalk search "login" --json
 beanstalk update project-a1b2 --body "Describe the task."
 beanstalk archive
-source <(beanstalk completion bash)
 ```
 
 If `init` fails while writing its files, it removes the files it created so initialization can be retried.
@@ -130,7 +130,8 @@ agent workflow.
 
 ### TUI
 
-Use the TUI to browse and search the task hierarchy, inspect task details, claim selected todo tasks, and change task status.
+Use the TUI to browse and search the task hierarchy, inspect task details, claim selected todo tasks, and change task
+status. Press `e` to edit the selected task file with `$EDITOR` (or `$VISUAL` when `$EDITOR` is unset).
 
 ```bash
 beanstalk

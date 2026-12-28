@@ -10,7 +10,7 @@ beanstalk
 
 The TUI loads active tasks from the configured Beans directory and uses the same task order as `beanstalk list`. It
 displays the task hierarchy, with parent/child relationships indented beneath their parent. Archived tasks are hidden by
-default and can be shown with `a`. Archived tasks are read-only; attempts to claim them or change their status display a
+default and can be shown with `a`. Archived tasks are read-only; attempts to edit, claim, or change their status display a
 message without modifying them. On narrow terminals, each list row includes a task's ID, status, priority, type, parent,
 and title.
 
@@ -55,6 +55,7 @@ press `?` or Esc to close it.
 | `/` | Search tasks |
 | `c` | Claim the selected `todo` task |
 | `s` | Change the selected task's status |
+| `e` | Edit the selected task file in an external editor |
 | `?` | Show keyboard help |
 | `q` or Ctrl-C | Exit |
 
@@ -71,11 +72,28 @@ Press `c` to atomically claim a selected `todo` task. Successful claims change i
 the task list immediately while retaining the selected task. Claim conflicts and other failures are displayed without
 exiting the TUI.
 
-## Supported Workflow
+## Edit Task Files
 
-The TUI supports browsing, searching, navigating the hierarchy, inspecting details, showing archived tasks, claiming todo tasks,
-changing task status, and manually reloading the task list. It does not create tasks or edit task metadata or bodies.
-Use the [CLI guide][cli-guide] for those workflow actions.
+Press `e` from the task list or full-screen details to open the selected active task's Markdown file. Set `EDITOR` to an
+editor command; if it is unset or blank, Beanstalk uses `VISUAL`. Use an editor command that waits until you close the
+file, such as `vim` or `code --wait`.
+
+Beanstalk splits the setting into an executable and arguments using shell-style quotes and escapes, without invoking a
+shell or expanding variables. Quote each path or argument that contains spaces. For example, in a POSIX shell:
+
+```bash
+export EDITOR='"/path with spaces/editor" --wait'
+```
+
+On Windows, single quotes **within the setting** also preserve backslashes in an executable path. The task file's
+absolute path is passed as one additional argument. Symlinks to archived files or files outside the configured Beans
+directory are not opened.
+
+When the editor exits, the TUI reloads and validates the task files, keeping the selected task if it still exists. If
+validation fails, the TUI shows the error and retains the last valid view. To correct the file, edit it again or fix it
+outside the TUI and press `r` to reload. Beanstalk leaves the file as the editor saved it.
+
+Use the [CLI guide][cli-guide] to create tasks or update them from scripts.
 
 ## Terminal Behavior
 

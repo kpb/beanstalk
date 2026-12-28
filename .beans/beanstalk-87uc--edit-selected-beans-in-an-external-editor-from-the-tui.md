@@ -1,11 +1,11 @@
 ---
 # beanstalk-87uc
 title: Edit selected beans in an external editor from the TUI
-status: todo
+status: completed
 type: feature
 priority: normal
 created_at: 2026-10-22T03:53:44Z
-updated_at: "2026-12-28T03:34:01Z"
+updated_at: "2026-12-28T03:45:07Z"
 parent: beanstalk-3nb0
 ---
 Add an explicit TUI action to edit the selected active bean's Markdown task file in an external editor. Keep Enter/Tab for viewing details; use a separate shortcut (for example, e) for editing. Prefer the user's $EDITOR setting; document any fallback, including $VISUAL, if supported.

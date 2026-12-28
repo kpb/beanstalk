@@ -3,6 +3,7 @@ package commands
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -32,6 +33,9 @@ func runTUI(command *cobra.Command, args []string) error {
 	_, err = tea.NewProgram(tui.NewTaskList(loaded,
 		tui.WithTaskLoader(func(showArchived bool) ([]beans.Bean, error) {
 			return loadTUITasks(workingDirectory, showArchived)
+		}),
+		tui.WithTaskEditor(func(bean beans.Bean) (*exec.Cmd, error) {
+			return taskEditorCommand(workingDirectory, bean)
 		}),
 		tui.WithTaskClaimer(func(id string) error {
 			_, err := beans.Claim(workingDirectory, id, time.Now())

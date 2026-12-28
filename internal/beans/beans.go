@@ -102,6 +102,49 @@ func IsArchived(bean Bean) bool {
 	return bean.Path == "archive" || strings.HasPrefix(bean.Path, "archive/")
 }
 
+// ActiveFilePath locates a previously loaded bean without parsing its contents,
+// so an external editor can also fix a file that no longer validates.
+func ActiveFilePath(workingDirectory string, bean Bean) (string, error) {
+	if IsArchived(bean) {
+		return "", fmt.Errorf("%w: %s", ErrBeanArchived, bean.ID)
+	}
+	relativePath, err := filepath.Localize(bean.Path)
+	if err != nil {
+		return "", fmt.Errorf("invalid task file path: %w", err)
+	}
+	config, err := LoadConfig(workingDirectory)
+	if err != nil {
+		return "", err
+	}
+	directory, err := Directory(workingDirectory, config)
+	if err != nil {
+		return "", err
+	}
+	directory, err = filepath.EvalSymlinks(directory)
+	if err != nil {
+		return "", fmt.Errorf("resolving beans directory: %w", err)
+	}
+	path, err := filepath.EvalSymlinks(filepath.Join(directory, relativePath))
+	if err != nil {
+		return "", fmt.Errorf("resolving task file: %w", err)
+	}
+	target, err := filepath.Rel(directory, path)
+	if err != nil || !filepath.IsLocal(target) {
+		return "", fmt.Errorf("task file is outside the beans directory: %s", path)
+	}
+	if IsArchived(Bean{Path: filepath.ToSlash(target)}) {
+		return "", fmt.Errorf("%w: %s", ErrBeanArchived, bean.ID)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return "", fmt.Errorf("checking task file: %w", err)
+	}
+	if !info.Mode().IsRegular() {
+		return "", fmt.Errorf("task file is not a regular file: %s", path)
+	}
+	return path, nil
+}
+
 // Active returns the beans outside the archive directory.
 func Active(loaded []Bean) []Bean {
 	active := make([]Bean, 0, len(loaded))
