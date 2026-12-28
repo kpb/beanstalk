@@ -4,7 +4,8 @@ title: Add beanstalk upgrade for install-script installations
 status: todo
 type: epic
 created_at: 2026-10-17T00:51:15Z
-updated_at: "2026-10-22T00:30:07Z"
+updated_at: "2026-12-28T03:34:01Z"
+parent: beanstalk-3nb0
 ---
 Provide a built-in upgrade path for Beanstalk installations made by install.sh, including installations using a custom INSTALL_DIR. This is future work outside the v0.7.0 milestone.
 
