@@ -45,14 +45,11 @@ printf '%s\n' '---' 'title: Updated by editor' 'status: todo' '---' > "$2"
 	command := exec.Command(binary)
 	command.Dir = project
 	command.Env = append(os.Environ(), "TERM=xterm-256color", `EDITOR="`+editor+`" --wait`)
-	terminal, err := pty.Start(command)
+	terminal, err := pty.StartWithSize(command, &pty.Winsize{Rows: 24, Cols: 98})
 	if err != nil {
 		t.Fatalf("starting TUI: %v", err)
 	}
 	defer terminal.Close()
-	if err := pty.Setsize(terminal, &pty.Winsize{Rows: 24, Cols: 98}); err != nil {
-		t.Fatalf("setting terminal size: %v", err)
-	}
 
 	exited := make(chan error, 1)
 	go func() { exited <- command.Wait() }()
@@ -112,6 +109,8 @@ printf '%s\n' '---' 'title: Updated by editor' 'status: todo' '---' > "$2"
 	if err := os.WriteFile(taskFile, []byte("---\ntitle: Ready to edit\nstatus: todo\n---\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	readUntil("project-a")
+	send("\r")
 	readUntil("Ready to edit")
 	send("e")
 	readUntil("EDITOR READY")
