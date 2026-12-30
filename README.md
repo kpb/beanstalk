@@ -77,6 +77,17 @@ On Windows, download the ZIP archive for your platform from the [latest release]
 beanstalk version
 ```
 
+### Upgrade
+
+On interactive startup, the TUI checks GitHub for newer stable releases in the background at most once every 24 hours.
+If a newer version is available, the notice links here. Press `x` from the task list to dismiss it.
+
+- **Install script (Linux or macOS):** Rerun the [install command](#install) without a `VERSION` override. If you used
+  a custom `INSTALL_DIR`, pass the same directory again.
+- **Homebrew:** Run `brew upgrade beanstalk`.
+- **Manual installation:** Download the archive for your platform from [GitHub Releases][latest-release], extract it,
+  and replace the existing `beanstalk` or `beanstalk.exe` with the new binary.
+
 ## Agent Setup
 
 Add the following instruction to your project's `AGENTS.md`, `CLAUDE.md`, or equivalent agent guidance file:

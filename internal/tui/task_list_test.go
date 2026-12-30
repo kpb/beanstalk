@@ -8,7 +8,25 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/kpb/beanstalk/internal/beans"
+	"github.com/kpb/beanstalk/internal/releases"
 )
+
+func TestTaskListReleaseNotice(t *testing.T) {
+	model := NewTaskList(testBeans(), WithReleaseCheck(func() string { return "v0.10.0" }))
+	model = updateTaskList(t, model, tea.WindowSizeMsg{Width: 100, Height: 12})
+	model = updateTaskList(t, model, model.Init()())
+	content := model.View().Content
+	if !strings.Contains(content, "New Beanstalk v0.10.0") || !strings.Contains(content, releases.UpgradeURL) {
+		t.Fatalf("release notice missing version or upgrade link:\n%s", content)
+	}
+	if lines := strings.Count(content, "\n"); lines != 12 {
+		t.Errorf("view uses %d lines, want 12", lines)
+	}
+	model = updateTaskList(t, model, key("x"))
+	if content := model.View().Content; strings.Contains(content, releases.UpgradeURL) {
+		t.Errorf("dismissed notice still visible:\n%s", content)
+	}
+}
 
 func TestTaskListNavigationAndBounds(t *testing.T) {
 	model := NewTaskList(testBeans())

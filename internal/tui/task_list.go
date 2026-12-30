@@ -8,7 +8,9 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/kpb/beanstalk/internal/beans"
+	"github.com/kpb/beanstalk/internal/releases"
 	"github.com/kpb/beanstalk/internal/terminal"
 )
 
@@ -31,6 +33,8 @@ type TaskList struct {
 	claim             func(string) error
 	edit              func(beans.Bean) (*exec.Cmd, error)
 	updateStatus      func(string, string) error
+	checkRelease      func() string
+	newRelease        string
 	actionMessage     string
 	reloadErr         error
 	statusErr         error
@@ -50,6 +54,7 @@ type TaskList struct {
 	statusCursor      int
 	width             int
 	height            int
+	windowHeight      int
 	loadRequest       int
 }
 
@@ -79,6 +84,8 @@ type taskClaimedMessage struct {
 }
 
 type taskEditedMessage struct{ err error }
+
+type releaseCheckedMessage string
 
 // TaskListOption configures a task-list model.
 type TaskListOption func(*TaskList)
@@ -111,6 +118,13 @@ func WithStatusUpdater(update func(string, string) error) TaskListOption {
 	}
 }
 
+// WithReleaseCheck enables a background release check when the TUI starts.
+func WithReleaseCheck(check func() string) TaskListOption {
+	return func(model *TaskList) {
+		model.checkRelease = check
+	}
+}
+
 // NewTaskList constructs a task-list model from already-loaded beans.
 func NewTaskList(loaded []beans.Bean, options ...TaskListOption) TaskList {
 	model := TaskList{beans: loaded, collapsed: make(map[string]bool)}
@@ -122,14 +136,21 @@ func NewTaskList(loaded []beans.Bean, options ...TaskListOption) TaskList {
 }
 
 func (m TaskList) Init() tea.Cmd {
-	if m.load == nil {
-		return nil
+	var refresh, check tea.Cmd
+	if m.load != nil {
+		refresh = nextTaskRefresh()
 	}
-	return nextTaskRefresh()
+	if m.checkRelease != nil {
+		check = func() tea.Msg { return releaseCheckedMessage(m.checkRelease()) }
+	}
+	return tea.Batch(refresh, check)
 }
 
 func (m TaskList) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 	switch message := message.(type) {
+	case releaseCheckedMessage:
+		m.newRelease = string(message)
+		m.resizeContent()
 	case taskRefreshMessage:
 		next := nextTaskRefresh()
 		if m.load == nil || m.showStatus || m.editing {
@@ -139,8 +160,8 @@ func (m TaskList) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Batch(next, load)
 	case tea.WindowSizeMsg:
 		m.width = message.Width
-		m.height = message.Height
-		m.clamp()
+		m.windowHeight = message.Height
+		m.resizeContent()
 	case taskListLoadedMessage:
 		if message.request != m.loadRequest {
 			return m, nil
@@ -209,6 +230,9 @@ func (m TaskList) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		switch message.String() {
 		case "q", "ctrl+c":
 			return m, tea.Quit
+		case "x":
+			m.newRelease = ""
+			m.resizeContent()
 		case "?":
 			m.showHelp = !m.showHelp
 		case "/":
@@ -300,10 +324,27 @@ func (m TaskList) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m TaskList) View() tea.View {
-	view := tea.NewView(m.render())
+	content := m.render()
+	if m.showReleaseNotice() {
+		label := truncate("New Beanstalk "+terminal.Text(m.newRelease)+" · x dismiss · README upgrade guide", m.width)
+		content = ansi.SetHyperlink(releases.UpgradeURL) + label + ansi.SetHyperlink("") + "\n" + content
+	}
+	view := tea.NewView(content)
 	view.AltScreen = true
 	view.WindowTitle = "Beanstalk"
 	return view
+}
+
+func (m TaskList) showReleaseNotice() bool {
+	return m.newRelease != "" && m.windowHeight != 1
+}
+
+func (m *TaskList) resizeContent() {
+	m.height = m.windowHeight
+	if m.showReleaseNotice() && m.height > 0 {
+		m.height--
+	}
+	m.clamp()
 }
 
 func (m *TaskList) clamp() {

@@ -1,13 +1,16 @@
 package commands
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/term"
 	"github.com/kpb/beanstalk/internal/beans"
+	"github.com/kpb/beanstalk/internal/releases"
 	"github.com/kpb/beanstalk/internal/tui"
 	"github.com/spf13/cobra"
 )
@@ -30,7 +33,8 @@ func runTUI(command *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	_, err = tea.NewProgram(tui.NewTaskList(loaded,
+	input, output := command.InOrStdin(), command.OutOrStdout()
+	options := []tui.TaskListOption{
 		tui.WithTaskLoader(func(showArchived bool) ([]beans.Bean, error) {
 			return loadTUITasks(workingDirectory, showArchived)
 		}),
@@ -45,8 +49,21 @@ func runTUI(command *cobra.Command, args []string) error {
 			_, err := beans.UpdateStatus(workingDirectory, id, status, time.Now())
 			return err
 		}),
-	), tea.WithInput(command.InOrStdin()), tea.WithOutput(command.OutOrStdout())).Run()
+	}
+	if isTerminal(input) && isTerminal(output) {
+		ctx, cancel := context.WithCancel(command.Context())
+		defer cancel()
+		options = append(options, tui.WithReleaseCheck(func() string {
+			return releases.Check(ctx, version)
+		}))
+	}
+	_, err = tea.NewProgram(tui.NewTaskList(loaded, options...), tea.WithInput(input), tea.WithOutput(output)).Run()
 	return err
+}
+
+func isTerminal(stream any) bool {
+	file, ok := stream.(interface{ Fd() uintptr })
+	return ok && term.IsTerminal(file.Fd())
 }
 
 func loadTUITasks(workingDirectory string, showArchived bool) ([]beans.Bean, error) {
